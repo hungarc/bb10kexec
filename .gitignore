@@ -1,0 +1,12 @@
+*.img
+*.br
+*.dat
+*.bin
+zImage
+*.dtb
+01_ROM_INPUT/
+02_BUILD_TEMP/
+03_SD_READY/
+rom_input/
+build/
+output/
