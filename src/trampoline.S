@@ -1,15 +1,18 @@
-/* trampoline.S - ARMv7-A QNX -> Linux hand-off.
+/* trampoline.S - ARMv7-A QNX -> Linux hand-off (v2).
  *
- * Fully position independent: bb10_kexec.c memcpy()s [tramp_start, tramp_end)
- * to physical TRAMPOLINE_ADDR through a 1MB-aligned virtual mapping (VA_t) and
- * calls it in privileged mode (from a kernel idle hook) as:
- *     tramp_start(r0 = physical address of identity L1 table,
- *                 r1 = kernel entry (ZIMAGE_ADDR),
- *                 r2 = DTB physical address)
+ * bb10_kexec.c memcpy()s [tramp_start, tramp_end) to physical TRAMPOLINE_ADDR
+ * through a 1MB-aligned VA (VA_t) and calls it in privileged mode from a QNX
+ * idle hook as tramp_start(r0 = phys of identity L1 table, r1 = kernel entry,
+ * r2 = DTB phys). The reloc table {src,dst,len}* lives at RELOC_TBL_ADDR.
  *
- * The identity table maps BOTH VA_t and TRAMPOLINE_ADDR to the same physical
- * 1MB section, so after TTBR0 is switched we can keep executing at VA_t, then
- * branch to the physical alias, switch the MMU off and enter Linux.
+ * Order matters (v1 bugs fixed):
+ *   - the identity L1 table only maps the trampoline's 1MB section, so NOTHING
+ *     but the trampoline may be touched while the MMU is on after the TTBR0
+ *     switch: STAGING_ADDR is deliberately NOT mapped;
+ *   - staging -> final copy is done with MMU, D-cache and I-cache all OFF, so
+ *     it is physical, uncached, and cannot be hit by stale QNX cache lines;
+ *   - r6 (kernel entry) / r8 (dtb) / r12 (ttb) are never used as scratch;
+ *   - cpsid aif + explicit SVC mode before the first `bl` (banked lr).
  */
 #include "config.h"
 
@@ -21,14 +24,14 @@
 	.global	tramp_end
 
 tramp_start:
-	cpsid	if			@ mask IRQ/FIQ (async aborts too)
-	mov	r6, r1			@ kernel entry
-	mov	r8, r2			@ DTB
-	mov	r12, r0			@ TTB phys (16KB aligned identity table)
+	msr	cpsr_c, #0xD3		@ SVC mode, IRQ+FIQ+async-abort masked
+	mov	r6, r1			@ kernel entry (kept)
+	mov	r8, r2			@ DTB          (kept)
+	mov	r12, r0			@ TTB phys     (kept)
 
-	bl	flush_dcache		@ clean+invalidate D-cache (set/way) while still in QNX map
+	bl	flush_dcache		@ clean+inv D-cache while still on QNX's map
 
-	mcr	p15, 0, r12, c2, c0, 0	@ TTBR0 = identity table
+	mcr	p15, 0, r12, c2, c0, 0	@ TTBR0 = identity table (2 sections only)
 	dsb
 	isb
 	mov	r0, #0
@@ -55,23 +58,27 @@ tramp_start:
 
 	.align	5
 stage2:
-	@ now executing at VA == PA (identity section)
-	@ 1) D-cache off first (C bit), then flush what the disable left behind
+	@ executing at VA == PA inside the identity section
 	mrc	p15, 0, r0, c1, c0, 0	@ SCTLR
-	bic	r0, r0, #0x4		@ C
+	bic	r0, r0, #0x4		@ C off
 	mcr	p15, 0, r0, c1, c0, 0
 	dsb
 	isb
 	bl	flush_dcache		@ set/way ops still work with C=0
-	@ 2) MMU off (M)
 	mrc	p15, 0, r0, c1, c0, 0
-	bic	r0, r0, #0x1		@ M
+	bic	r0, r0, #0x1		@ M off
 	mcr	p15, 0, r0, c1, c0, 0
 	dsb
 	isb
-	@ 3) I-cache + branch predictor off (I, Z)
 	mrc	p15, 0, r0, c1, c0, 0
-	bic	r0, r0, #0x1800
+	bic	r0, r0, #0x1800		@ I, Z off
+	mcr	p15, 0, r0, c1, c0, 0
+	dsb
+	isb
+	@ MMU off: clear V/A/EE/TRE/AFE too (only legal with M=0)
+	mrc	p15, 0, r0, c1, c0, 0
+	ldr	r1, =0x32002002		@ AFE(29) TRE(28) EE(25) V(13) A(1)
+	bic	r0, r0, r1
 	mcr	p15, 0, r0, c1, c0, 0
 	dsb
 	isb
@@ -82,9 +89,35 @@ stage2:
 	dsb
 	isb
 
+	@ ---- quiesce GIC distributor (physical, MMU off) ----
+	ldr	r0, =GICD_BASE
+	mov	r1, #0
+	str	r1, [r0]
+	dsb
+
+	@ ---- relocate staging -> final layout (physical, uncached) ----
+	ldr	r4, =RELOC_TBL_ADDR
+reloc_next:
+	ldmia	r4!, {r5, r7, r9}	@ src, dst, len (len multiple of 16)
+	cmp	r9, #0
+	beq	reloc_done
+reloc_loop:				@ 16 bytes / iteration
+	ldmia	r5!, {r0-r3}
+	stmia	r7!, {r0-r3}
+	subs	r9, r9, #16
+	bne	reloc_loop
+	b	reloc_next
+reloc_done:
+	dsb
+	mov	r0, #0
+	mcr	p15, 0, r0, c7, c5, 0	@ ICIALLU (kernel text just written)
+	mcr	p15, 0, r0, c7, c5, 6	@ BPIALL
+	dsb
+	isb
+
 	mov	r4, r6			@ kernel entry
 	mov	r0, #0			@ r0 = 0
-	mvn	r1, #0			@ r1 = 0xFFFFFFFF
+	mvn	r1, #0			@ r1 = 0xFFFFFFFF (DT boot, no machine id)
 	mov	r2, r8			@ r2 = DTB
 	mov	r3, #0
 	mov	pc, r4			@ -> ZIMAGE_ADDR

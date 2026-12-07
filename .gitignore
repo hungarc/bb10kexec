@@ -2,6 +2,9 @@
 *.br
 *.dat
 *.bin
+*.zip
+*.tar
+*.tar.gz
 zImage
 *.dtb
 01_ROM_INPUT/
