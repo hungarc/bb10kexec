@@ -1,0 +1,51 @@
+name: accessibility-build
+on:
+  push:
+    branches: [accessibility-bubble]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: accessibility
+jobs:
+  bar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pull BB10 NDK image
+        run: |
+          for img in uvatbc/bbndk accupara/bb10_qt5:x86; do
+            if docker pull "$img"; then echo "IMG=$img" >> "$GITHUB_ENV"; break; fi
+          done
+          test -n "$IMG" || test -n "$(grep '^IMG=' "$GITHUB_ENV")"
+
+      - name: Compile (qcc, armle-v7)
+        run: |
+          chmod -R a+rwX .
+          docker run --rm -u root -v "$PWD:/work" --entrypoint bash "$(grep '^IMG=' "$GITHUB_ENV" | cut -d= -f2)" -c '
+            set -e
+            ENVSH=$(ls /home/admin/bin/bbndk/bbndk-env_*.sh 2>/dev/null | head -1 || true)
+            [ -n "$ENVSH" ] || ENVSH=$(find / -name "bbndk-env*.sh" 2>/dev/null | head -1)
+            echo "NDK env: $ENVSH"; . "$ENVSH"
+            cd /work
+            make || { echo "== retry without audio_manager (PPS volume only) =="; make clean; make EXTRA=-DNO_AUDIO_MANAGER LIBS="-lscreen -lpps"; }
+            ls -l AccessibilityBubble
+            file AccessibilityBubble || true
+            # primary packager: NDK blackberry-nativepackager
+            blackberry-nativepackager -package Accessibility_Unsigned.bar bar-descriptor.xml -devMode || echo "nativepackager failed"
+          '
+
+      - name: Fallback packager
+        run: |
+          test -f AccessibilityBubble
+          if [ ! -s Accessibility_Unsigned.bar ]; then python3 tools/make_bar.py Accessibility_Unsigned.bar; fi
+          ls -l Accessibility_Unsigned.bar
+          unzip -l Accessibility_Unsigned.bar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Accessibility_Unsigned
+          path: accessibility/Accessibility_Unsigned.bar
+          if-no-files-found: error

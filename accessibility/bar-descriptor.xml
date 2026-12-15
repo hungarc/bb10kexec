@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<qnx xmlns="http://www.qnx.com/schemas/application/1.0">
+    <id>com.custom.bb10.accessibility</id>
+    <name>Trợ năng
+        <text xml:lang="en">Accessibility</text>
+        <text xml:lang="vi">Trợ năng</text>
+    </name>
+    <versionNumber>1.0.0</versionNumber>
+    <buildId>1</buildId>
+    <description>Floating bubble: volume and brightness control</description>
+    <author>Accessibility</author>
+
+    <initialWindow>
+        <systemChrome>none</systemChrome>
+        <transparent>true</transparent>
+        <autoOrients>true</autoOrients>
+    </initialWindow>
+
+    <icon>
+        <image>icon_90.png</image>
+        <image>icon_96.png</image>
+        <image>icon_110.png</image>
+        <image>icon_114.png</image>
+        <image>icon_144.png</image>
+    </icon>
+
+    <asset path="AccessibilityBubble" entry="true" type="Qnx/Elf">AccessibilityBubble</asset>
+    <asset path="icons/icon_90.png">icon_90.png</asset>
+    <asset path="icons/icon_96.png">icon_96.png</asset>
+    <asset path="icons/icon_110.png">icon_110.png</asset>
+    <asset path="icons/icon_114.png">icon_114.png</asset>
+    <asset path="icons/icon_144.png">icon_144.png</asset>
+
+    <permission>run_when_backgrounded</permission>
+    <permission>record_audio</permission>
+    <permission>access_shared</permission>
+</qnx>
