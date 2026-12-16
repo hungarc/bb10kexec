@@ -4,7 +4,7 @@ on:
     branches: [accessibility-bubble]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 defaults:
   run:
     working-directory: accessibility
@@ -52,3 +52,17 @@ jobs:
           name: Accessibility_Unsigned
           path: accessibility/Accessibility_Unsigned.bar
           if-no-files-found: error
+
+      # The gh-run-download artifact URL (Azure blob storage) isn't reachable from the
+      # building session's network, so also commit the built .bar straight into git,
+      # where it can be pulled back over the normal git transport.
+      - name: Commit built .bar back to the branch
+        run: |
+          test -s Accessibility_Unsigned.bar
+          mkdir -p dist
+          cp Accessibility_Unsigned.bar AccessibilityBubble dist/
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f dist/Accessibility_Unsigned.bar dist/AccessibilityBubble
+          git diff --cached --quiet && echo "no change" || git commit -m "ci: built Accessibility_Unsigned.bar ($GITHUB_SHA)"
+          git push origin HEAD:accessibility-bubble
