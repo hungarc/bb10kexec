@@ -246,25 +246,38 @@ static bool write_bmp24(const char *path, const uint8_t *rgba, int w, int h) {
 }
 
 // Root-only direct framebuffer read; requires the elevated (--daemon) process.
-// NOTE: screen_read_display's exact parameter order can differ slightly across
-// NDK point releases. If the real NDK rejects this call, rebuild with
-// -DNO_SCREENSHOT to drop the feature without touching anything else.
+// screen_read_display's real signature (confirmed against the 10.3.1 NDK
+// headers by a build failure, not guessed) is:
+//   int screen_read_display(screen_display_t, screen_buffer_t, int stride, const int *rect, int flags)
+// It writes into an existing screen_buffer_t's own memory, so an off-screen
+// pixmap buffer has to be created first to hand it one.
+static screen_pixmap_t g_shot_pixmap = 0;
+
+static bool ensure_shot_pixmap() {
+    if (g_shot_pixmap) return true;
+    if (screen_create_pixmap(&g_shot_pixmap, g_ctx) != 0) return false;
+    int fmt = SCREEN_FORMAT_RGBA8888;
+    int size[2] = {SCREEN_W, SCREEN_H};
+    screen_set_pixmap_property_iv(g_shot_pixmap, SCREEN_PROPERTY_FORMAT, &fmt);
+    screen_set_pixmap_property_iv(g_shot_pixmap, SCREEN_PROPERTY_BUFFER_SIZE, size);
+    if (screen_create_pixmap_buffer(g_shot_pixmap) != 0) { g_shot_pixmap = 0; return false; }
+    return true;
+}
+
 static void take_screenshot() {
-    if (!g_display) return;
-    int sz[2] = {SCREEN_W, SCREEN_H};
-    size_t n = (size_t)SCREEN_W * SCREEN_H * 4;
-    uint8_t *buf = (uint8_t *)malloc(n);
-    if (!buf) return;
-    int rc = screen_read_display(g_display, sz, SCREEN_W * 4, buf, 0);
-    if (rc == 0) {
-        char path[160];
-        static const char *dirs[] = {"/accounts/1000/shared/photos", "/accounts/1000/shared/misc", "/tmp", 0};
-        for (int i = 0; dirs[i]; i++) {
-            snprintf(path, sizeof path, "%s/accessibility_shot_%ld.bmp", dirs[i], (long)time(0));
-            if (write_bmp24(path, buf, SCREEN_W, SCREEN_H)) break;
-        }
+    if (!g_display || !ensure_shot_pixmap()) return;
+    screen_buffer_t buf = 0;
+    if (screen_get_pixmap_property_pv(g_shot_pixmap, SCREEN_PROPERTY_RENDER_BUFFERS, (void **)&buf) != 0 || !buf) return;
+    int rect[4] = {0, 0, SCREEN_W, SCREEN_H};
+    if (screen_read_display(g_display, buf, SCREEN_W * 4, rect, 0) != 0) return;
+    void *ptr = 0;
+    if (screen_get_buffer_property_pv(buf, SCREEN_PROPERTY_POINTER, &ptr) != 0 || !ptr) return;
+    char path[160];
+    static const char *dirs[] = {"/accounts/1000/shared/photos", "/accounts/1000/shared/misc", "/tmp", 0};
+    for (int i = 0; dirs[i]; i++) {
+        snprintf(path, sizeof path, "%s/accessibility_shot_%ld.bmp", dirs[i], (long)time(0));
+        if (write_bmp24(path, (const uint8_t *)ptr, SCREEN_W, SCREEN_H)) break;
     }
-    free(buf);
 }
 #endif
 
