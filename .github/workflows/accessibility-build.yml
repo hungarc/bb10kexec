@@ -31,7 +31,9 @@ jobs:
             [ -n "$ENVSH" ] || ENVSH=$(find / -name "bbndk-env*.sh" 2>/dev/null | head -1)
             echo "NDK env: $ENVSH"; . "$ENVSH"
             cd /work
-            make || { echo "== retry without audio_manager (PPS volume only) =="; make clean; make EXTRA=-DNO_AUDIO_MANAGER LIBS="-lscreen -lpps"; }
+            QCC="qcc -Vgcc_ntoarmv7le -lang-c++"
+            unset CXX CC CFLAGS CXXFLAGS LDFLAGS   # the base image pre-sets CXX=g++, which overrides the Makefile'\''s "?=" default
+            make CXX="$QCC" || { echo "== retry without audio_manager (PPS volume only) =="; make clean; make CXX="$QCC" EXTRA=-DNO_AUDIO_MANAGER LIBS="-lscreen -lpps"; }
             ls -l AccessibilityBubble
             file AccessibilityBubble || true
             # primary packager: NDK blackberry-nativepackager
