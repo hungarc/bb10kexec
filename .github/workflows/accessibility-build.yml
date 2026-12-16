@@ -33,7 +33,7 @@ jobs:
             cd /work
             QCC="qcc -Vgcc_ntoarmv7le -lang-c++"
             unset CXX CC CFLAGS CXXFLAGS LDFLAGS   # the base image pre-sets CXX=g++, which overrides the Makefile'\''s "?=" default
-            make CXX="$QCC" || { echo "== retry without audio_manager (PPS volume only) =="; make clean; make CXX="$QCC" EXTRA=-DNO_AUDIO_MANAGER LIBS="-lscreen -lpps"; }
+            make CXX="$QCC" || { echo "== retry without audio_manager (PPS volume only) =="; make clean; make CXX="$QCC" EXTRA=-DNO_AUDIO_MANAGER LIBS="-lscreen -lpps -lm"; }
             ls -l AccessibilityBubble
             file AccessibilityBubble || true
             # primary packager: NDK blackberry-nativepackager

@@ -3,7 +3,7 @@ CXX      ?= qcc -Vgcc_ntoarmv7le -lang-c++
 EXTRA   ?=
 CXXFLAGS ?= -O2 -s -Wall -fPIE -fno-exceptions -fno-rtti
 LDFLAGS ?= -pie
-LIBS    ?= -lscreen -laudio_manager -lpps
+LIBS    ?= -lscreen -laudio_manager -lpps -lm
 TARGET  := AccessibilityBubble
 
 all: $(TARGET)
