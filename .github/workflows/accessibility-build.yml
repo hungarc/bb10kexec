@@ -24,7 +24,8 @@ jobs:
       - name: Compile (qcc, armle-v7)
         run: |
           chmod -R a+rwX .
-          docker run --rm -u root -v "$PWD:/work" --entrypoint bash "$(grep '^IMG=' "$GITHUB_ENV" | cut -d= -f2)" -c '
+          echo "Using image: $IMG"
+          docker run --rm -u root -v "$PWD:/work" --entrypoint bash "$IMG" -c '
             set -e
             ENVSH=$(ls /home/admin/bin/bbndk/bbndk-env_*.sh 2>/dev/null | head -1 || true)
             [ -n "$ENVSH" ] || ENVSH=$(find / -name "bbndk-env*.sh" 2>/dev/null | head -1)
